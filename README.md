@@ -72,7 +72,28 @@ python main.py simulate                              # baseline, default replica
 python main.py simulate --scenario S2_increased_analyzer_capacity --replications 10
 python main.py scenarios                             # every scenario, individually exported
 python main.py optimize                              # ranked, multi-objective comparison
+python main.py compare                               # baseline vs. combined optimization
+python main.py compare --baseline S0_baseline --candidate S2_increased_analyzer_capacity
 ```
+
+`compare` creates [`docs/scenario_comparison.html`](/Users/ethanabourousse/projects/Lab-Flow/docs/scenario_comparison.html), a
+standalone interactive report with paired KPI changes, confidence intervals,
+resource-level charts, explanations of the workflow, selected scenario settings,
+and a plain-language glossary. It uses matching
+replication IDs and embeds its charting library, so the HTML works without a
+local server or external assets. Run `python main.py all` first if the scenario
+CSV exports are missing. The page's **Download report as PDF** button saves a
+report with scenario results, resource charts, and a reader's guide. The PDF is
+generated alongside the HTML; keep both files together when publishing them.
+
+To share it as a public link after pushing the repository to GitHub:
+
+1. Open the repository's **Settings → Pages**.
+2. Select **Deploy from a branch**, branch `main`, folder `/docs`, and save.
+3. Share `https://ethan-abourousse.github.io/Lab-Flow/scenario_comparison.html`.
+
+The report is a snapshot; regenerate it after changing model assumptions or
+scenario results.
 
 Launch the dashboard (after running `main.py all` at least once):
 

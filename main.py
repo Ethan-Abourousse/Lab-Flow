@@ -18,7 +18,11 @@ step is needed on top of them.
 from __future__ import annotations
 
 import argparse
+import json
 import sys
+from pathlib import Path
+
+import pandas as pd
 
 from src.generate_data import (
     DEFAULT_BASELINE_CONFIG_PATH,
@@ -36,6 +40,7 @@ from src.export import (
 )
 from src.kpi import compute_kpis, summarize_kpis
 from src.optimization import evaluate_all_scenarios, rank_scenarios
+from src.report import generate_scenario_comparison_report
 from src.simulation import run_replications
 
 
@@ -128,6 +133,77 @@ def cmd_optimize(args: argparse.Namespace) -> None:
     print(f"\nComparison table written to {comparison_path}")
 
 
+def cmd_compare(args: argparse.Namespace) -> None:
+    configurations = load_scenario_configurations(
+        DEFAULT_BASELINE_CONFIG_PATH, DEFAULT_SCENARIOS_CONFIG_PATH
+    )
+    baseline_name = args.baseline
+    candidate_name = args.candidate
+    if baseline_name == candidate_name:
+        print("Choose two different scenarios to compare.", file=sys.stderr)
+        raise SystemExit(2)
+    for name in (baseline_name, candidate_name):
+        if name not in configurations:
+            available = ", ".join(configurations)
+            print(f"Unknown scenario '{name}'. Available: {available}", file=sys.stderr)
+            raise SystemExit(2)
+
+    descriptions = {
+        configurations[next(iter(configurations))].scenario_name:
+            "Reference configuration with FIFO scheduling."
+    }
+    with open(DEFAULT_SCENARIOS_CONFIG_PATH, encoding="utf-8") as scenarios_file:
+        descriptions.update(
+            {
+                scenario["scenario_name"]: scenario["description"]
+                for scenario in json.load(scenarios_file).get("scenarios", [])
+            }
+        )
+
+    def result_directory(scenario_name: str):
+        baseline_scenario = next(iter(configurations))
+        return (
+            RESULTS_BASELINE_DIR
+            if scenario_name == baseline_scenario
+            else RESULTS_SCENARIOS_DIR / scenario_name
+        )
+
+    baseline_dir = result_directory(baseline_name)
+    candidate_dir = result_directory(candidate_name)
+    try:
+        report_path = generate_scenario_comparison_report(
+            baseline_name=baseline_name,
+            candidate_name=candidate_name,
+            baseline_description=descriptions[baseline_name],
+            candidate_description=descriptions[candidate_name],
+            baseline_kpis=pd.read_csv(baseline_dir / "kpis_by_replication.csv"),
+            candidate_kpis=pd.read_csv(candidate_dir / "kpis_by_replication.csv"),
+            baseline_resources=pd.read_csv(baseline_dir / "resource_stats.csv"),
+            candidate_resources=pd.read_csv(candidate_dir / "resource_stats.csv"),
+            output_path=args.output,
+            baseline_config=configurations[baseline_name],
+            candidate_config=configurations[candidate_name],
+        )
+    except FileNotFoundError as error:
+        print(
+            f"Scenario results are missing: {error}. Run `python main.py all` first.",
+            file=sys.stderr,
+        )
+        raise SystemExit(1) from error
+
+    print(f"Shareable comparison report written to {report_path}")
+    print(f"Downloadable PDF written to {report_path.with_suffix('.pdf')}")
+    try:
+        pages_path = Path(report_path).relative_to("docs")
+    except ValueError:
+        print("For GitHub Pages, choose an output path inside the published docs/ folder.")
+    else:
+        print(
+            "For a public link, publish the repository's docs/ folder with GitHub Pages; "
+            f"the report will be available at /{pages_path.as_posix()}."
+        )
+
+
 def cmd_all(args: argparse.Namespace) -> None:
     cmd_generate_data(args)
     cmd_scenarios(args)
@@ -171,6 +247,27 @@ def build_parser() -> argparse.ArgumentParser:
         "--replications", type=int, default=None, help="Override config.replications."
     )
     optimize_parser.set_defaults(func=cmd_optimize)
+
+    compare_parser = subparsers.add_parser(
+        "compare",
+        help="Create a standalone, shareable HTML comparison of two exported scenarios.",
+    )
+    compare_parser.add_argument(
+        "--baseline",
+        default="S0_baseline",
+        help="Reference scenario name (default: S0_baseline).",
+    )
+    compare_parser.add_argument(
+        "--candidate",
+        default="S8_combined_optimization",
+        help="Scenario to compare against the baseline (default: S8_combined_optimization).",
+    )
+    compare_parser.add_argument(
+        "--output",
+        default="docs/scenario_comparison.html",
+        help="Output HTML path (default: docs/scenario_comparison.html).",
+    )
+    compare_parser.set_defaults(func=cmd_compare)
 
     all_parser = subparsers.add_parser(
         "all", help="Run generate-data, scenarios, and optimize in sequence."
